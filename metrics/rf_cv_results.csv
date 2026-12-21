@@ -1,0 +1,17 @@
+experiment,macro_f1_mean,macro_f1_sd
+"Baseline RF (100 trees, default)",0.6762,0.0122
+"RF 100 trees, class_weight=None",0.6762,0.0122
+"RF 100 trees, class_weight=balanced",0.7264,0.0152
+"Tuned RF (grid search best, 5-fold CV)",0.7267,0.015
+Tuned RF across 5 seeds,0.7169,0.002
+"Tuned RF, noise = 0.0 x SD",0.7267,0.015
+"Tuned RF, noise = 0.05 x SD",0.712,0.0055
+"Tuned RF, noise = 0.1 x SD",0.7149,0.0251
+"Tuned RF, noise = 0.25 x SD",0.6998,0.0156
+"Tuned RF, noise = 0.5 x SD",0.6641,0.0185
+"Tuned RF, 50% of training data",0.6986,0.0125
+"Tuned RF, 75% of training data",0.7145,0.018
+"Tuned RF, 90% of training data",0.7216,0.0106
+"Tuned RF, 100% of training data",0.7259,0.0149
+"Tuned RF, drop 2nd semester columns = False",0.7267,0.015
+"Tuned RF, drop 2nd semester columns = True",0.6809,0.0233
