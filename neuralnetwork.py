@@ -29,4 +29,9 @@ model = keras.Sequential([
 model.compile(loss="categorical_crossentropy", optimizer="adam", metrics=["accuracy"])
 stop = keras.callbacks.EarlyStopping(monitor="val_loss", patience=10, restore_best_weights=True)
 trace = model.fit(A_fit, target_fit, validation_data=(A_val, target_val), callbacks=[stop], epochs=256, verbose=2)
-print(model)
+
+#evaluate validation data
+pred = model.predict(A_val).argmax(axis=1) #most probabke class
+true = target_val.argmax(axis=1)
+print(classification_report(true, pred, target_names=list(CLASS_TO_NUMBER)))
+print(confusion_matrix(true, pred)) #rows=true, columns=predicted
