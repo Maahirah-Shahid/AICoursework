@@ -8,6 +8,7 @@ from sklearn.model_selection import train_test_split
 keras.utils.set_random_seed(RANDOM_STATE) #make sure random seed is same as RANDOM_STATE
 import numpy as np
 from sklearn.metrics import f1_score, recall_score
+from sklearn.metrics import ConfusionMatrixDisplay
 
 #load data and split
 X, y = get_X_y(load_data())
@@ -38,7 +39,14 @@ true = target_val.argmax(axis=1)
 print(classification_report(true, pred, target_names=list(CLASS_TO_NUMBER)))
 print(confusion_matrix(true, pred)) #rows=true, columns=predicted
 
+#Confusion Matrix Plot
+ConfusionMatrixDisplay.from_predictions(true, pred, display_labels=list(CLASS_TO_NUMBER), cmap=plt.cm.Blues)
+plt.title("Confusion Matrix")
+plt.tight_layout()
+plt.savefig("figures/nn_confusion_matrix.png", dpi=200)
+
 #generating plot learning curves
+plt.figure() #new figure to not overwrite the confusion matrix
 plt.plot(trace.history["loss"], label="Training")
 plt.plot(trace.history["val_loss"], label="Validation")
 plt.xlabel("Epoch")
