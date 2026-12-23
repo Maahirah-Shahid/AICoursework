@@ -22,6 +22,15 @@ A_fit, A_val = prep.fit_transform(X_fit), prep.transform(X_val)
 target_fit = keras.utils.to_categorical(labels_to_numbers(y_fit), 3)
 target_val = keras.utils.to_categorical(labels_to_numbers(y_val), 3)
 
+#Calculating class weights to handle class imbalance
+def balanced_weights(labels):
+    """n.o students / (n.o classes * n.o students in class)"""
+    counts = labels_to_numbers(labels).value_counts()
+    return {number: float(len(labels) / (3 * counts[number])) for number in [0, 1, 2]}
+
+class_weights = balanced_weights(y_fit)
+print("Class weights:", class_weights)
+
 #building network
 model = keras.Sequential([
     keras.Input(shape=(A_fit.shape[1],)),
@@ -31,7 +40,7 @@ model = keras.Sequential([
 ])
 model.compile(loss="categorical_crossentropy", optimizer="adam", metrics=["accuracy"])
 stop = keras.callbacks.EarlyStopping(monitor="val_loss", patience=10, restore_best_weights=True)
-trace = model.fit(A_fit, target_fit, validation_data=(A_val, target_val), callbacks=[stop], epochs=256, verbose=2)
+trace = model.fit(A_fit, target_fit, validation_data=(A_val, target_val), class_weight=class_weights, callbacks=[stop], epochs=256, verbose=2)
 
 #evaluate validation data
 pred = model.predict(A_val).argmax(axis=1) #most probabke class
@@ -70,7 +79,7 @@ for seed in range(5):
     ])
     model.compile(loss="categorical_crossentropy", optimizer="adam", metrics=["accuracy"])
     stop = keras.callbacks.EarlyStopping(monitor="val_loss", patience=10, restore_best_weights=True)
-    model.fit(A_fit, target_fit, validation_data=(A_val, target_val),
+    model.fit(A_fit, target_fit, validation_data=(A_val, target_val), class_weight=class_weights,
               callbacks=[stop], epochs=256, verbose=0)
 
     # Evaluate on validation data
