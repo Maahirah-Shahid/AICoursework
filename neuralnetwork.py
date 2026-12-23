@@ -35,3 +35,13 @@ pred = model.predict(A_val).argmax(axis=1) #most probabke class
 true = target_val.argmax(axis=1)
 print(classification_report(true, pred, target_names=list(CLASS_TO_NUMBER)))
 print(confusion_matrix(true, pred)) #rows=true, columns=predicted
+
+#generating plot learning curves
+plt.plot(trace.history["loss"], label="Training")
+plt.plot(trace.history["val_loss"], label="Validation")
+plt.xlabel("Epoch")
+plt.ylabel("Cross-entropy loss")
+plt.title("Training and Validation Loss")
+#plt.savefig("figures/training_and_validation_loss") #commented out as I'm still experimenting and don't want to save any figures yet
+plt.legend()
+plt.show()
