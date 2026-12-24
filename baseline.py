@@ -30,3 +30,12 @@ perceptron = Perceptron(max_iter=40, tol=0.001, eta0=1, random_state=RANDOM_STAT
 perceptron_pipe = Pipeline([("prep", make_preprocessor(X_train)), ("model", perceptron)])
 scores3 = cross_val_score(perceptron_pipe, X_train, y_train, cv=CV_FOLDS, scoring="f1_macro")
 print("Perceptron:", score_model(perceptron, X_train, y_train))
+
+# without semester 2 grades
+X2, y2 = get_X_y(df, drop_semester_2=True)
+X_train2, X_test2, y_train2, y_test2 = split_data(X2, y2)
+
+print("--- Without semester 2 ---")
+print("Dummy:", score_model(dummy, X_train2, y_train2))
+print("Logistic Regression:", score_model(logreg, X_train2, y_train2))
+print("Perceptron:", score_model(perceptron, X_train2, y_train2))
