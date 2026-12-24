@@ -9,6 +9,7 @@ keras.utils.set_random_seed(RANDOM_STATE) #make sure random seed is same as RAND
 import numpy as np
 from sklearn.metrics import f1_score, recall_score
 from sklearn.metrics import ConfusionMatrixDisplay
+from sklearn.model_selection import StratifiedKFold
 
 #load data and split
 X, y = get_X_y(load_data())
@@ -96,6 +97,8 @@ model = build_network(A_fit.shape[1], best_params, best_dropout, best_learning_r
 model.summary() #describes the network to see the number of parameters and layers
 trace = model.fit(A_fit, target_fit, validation_data=(A_val, target_val), class_weight=class_weights, callbacks=[early_stopping()], epochs=256, verbose=2)
 
+model.save(PROJECT_FOLDER / "nn_model.h5") #saving the trained model for later use in the testing phase
+
 #evaluate validation data
 pred = model.predict(A_val).argmax(axis=1) #most probabke class
 true = target_val.argmax(axis=1)
@@ -122,23 +125,77 @@ plt.title("Training and Validation Loss")
 plt.legend()
 plt.savefig("figures/training_and_validation_loss.png", dpi=200)
 
+#5K fold cross validation for final settings
+def cross_validation(features, labels, seed=RANDOM_STATE, shuffle_folds=False, fraction=1.0):
+    if shuffle_folds:
+        folds = StratifiedKFold(CV_FOLDS, shuffle=True, random_state=seed) #this makes different folds for each seed
+    else:
+        folds = StratifiedKFold(CV_FOLDS) #makes the same folds
+
+    fold_f1_scores, fold_enrolled_recalls = [], []
+    for train_index, val_index in folds.split(features, labels):
+        train_index = train_index[: int(len(train_index) * fraction)]  #leaves out a fraction of the training data to test robustness
+        fold_X, fold_y = features.iloc[train_index], labels.iloc[train_index]
+
+        #preprocessing for each fold
+        fold_prep = make_preprocessor(fold_X)
+        fold_A = fold_prep.fit_transform(fold_X)
+        fold_target = keras.utils.to_categorical(labels_to_numbers(fold_y), 3)
+
+        #new network model fortraining the model for each fold
+        keras.utils.set_random_seed(seed)
+        network = build_network(fold_A.shape[1], best_params, best_dropout, best_learning_rate)
+
+        network.fit(fold_A, fold_target, validation_split=0.2, class_weight=balanced_weights(fold_y), callbacks=[early_stopping()], epochs=256, verbose=0) #20% of the training data used for validation within each fold
+
+
+        fold_pred = network.predict(fold_prep.transform(features.iloc[val_index]), verbose=0).argmax(axis=1)
+        fold_true = labels_to_numbers(labels.iloc[val_index])
+        fold_f1_scores.append(f1_score(fold_true, fold_pred, average="macro"))
+        fold_enrolled_recalls.append(recall_score(fold_true, fold_pred, average=None)[1])
+    return np.mean(fold_f1_scores), np.std(fold_f1_scores), np.mean(fold_enrolled_recalls)
+
+robustness_results = []
+def store_results(experiment, scores):
+    macro_f1, spread, enrolled_recall = scores
+    print(f"{experiment}: macro-F1 = {macro_f1:.3f} (SD {spread:.3f}), Enrolled recall = {enrolled_recall:.3f}")
+    robustness_results.append({"experiment": experiment, "macro_f1_mean": round(macro_f1, 4), "macro_f1_sd": round(spread, 4), "enrolled_recall_mean": round(enrolled_recall, 4)})
+
+store_results("5-Fold Cross Validation", cross_validation(X_train, y_train))
+
+
 # Testing amongst multiple seeds
-macro_f1s, enrolled_recalls = [], []
+macro_f1_scores, enrolled_recalls = [], []
 for seed in range(5):
-    keras.utils.set_random_seed(seed)  # Set before building the model
+    seed_f1, seed_sd, seed_recall = cross_validation(X_train, y_train, seed=seed, shuffle_folds=True)
+    macro_f1_scores.append(seed_f1)
+    enrolled_recalls.append(seed_recall)
+    print(f"seed {seed}: macro-F1 = {seed_f1:.3f}, Enrolled recall = {seed_recall:.3f}")
+store_results("Average of 5 seeds", (np.mean(macro_f1_scores), np.std(macro_f1_scores), np.mean(enrolled_recalls)))
 
-    # Building a new, untrained network for each seed
-    model = build_network(A_fit.shape[1], best_params, best_dropout, best_learning_rate)
-    model.fit(A_fit, target_fit, validation_data=(A_val, target_val), class_weight=class_weights, callbacks=[early_stopping()], epochs=256, verbose=0)
+#Adding noise to the data
+def add_noise(features, noise_level):
+    noisy_features = features.copy()
+    random_generator = np.random.default_rng(RANDOM_STATE)
 
-    # Evaluate on validation data
-    pred = model.predict(A_val, verbose=0).argmax(axis=1)
-    true = target_val.argmax(axis=1)
-    macro_f1s.append(f1_score(true, pred, average="macro"))
-    enrolled_recalls.append(recall_score(true, pred, average=None)[1])  # 1 = Enrolled
-    print(f"Seed {seed}: macro-F1 = {macro_f1s[-1]:.3f}, Enrolled recall = {enrolled_recalls[-1]:.3f}")
+    for column in NUMERICAL_COLS:
+        noise = random_generator.normal(0, noise_level * features[column].std(), size=len(features))
+        noisy_features[column] = features[column] + noise
+    return noisy_features
 
-print(f"Macro-F1: {np.mean(macro_f1s):.3f} +/- {np.std(macro_f1s, ddof=1):.3f}")
-print(f"Enrolled recall: {np.mean(enrolled_recalls):.3f} +/- {np.std(enrolled_recalls, ddof=1):.3f}")
+for noise_level in [0.05, 0.1, 0.25, 0.5]:
+    store_results(f"Noise level {noise_level}", cross_validation(add_noise(X_train, noise_level), y_train))
+
+#Leaving out a part of the training data
+for fraction in [0.5, 0.75]:
+    store_results(f"{int(fraction * 100)}% of training data", cross_validation(X_train, y_train, fraction=fraction))
+
+#Using only the first semester, to see how well an earlier warning would work
+X_sem1, y_sem1 = get_X_y(load_data(), drop_semester_2=True)
+X_sem1_train, X_sem1_test, y_sem1_train, y_sem1_test = split_data(X_sem1, y_sem1)
+store_results("First semester only", cross_validation(X_sem1_train, y_sem1_train))
+
+#Saving all the robustness results
+pd.DataFrame(robustness_results).to_csv(METRICS_FOLDER / "nn_robustness.csv", index=False)
 
 plt.show()
