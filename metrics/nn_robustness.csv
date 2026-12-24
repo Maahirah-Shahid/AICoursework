@@ -1,0 +1,10 @@
+experiment,macro_f1_mean,macro_f1_sd,enrolled_recall_mean
+5-Fold Cross Validation,0.7166,0.0189,0.5969
+Average of 5 seeds,0.713,0.004,0.5865
+Noise level 0.05,0.7142,0.0181,0.5984
+Noise level 0.1,0.7131,0.0195,0.6
+Noise level 0.25,0.7002,0.0168,0.5874
+Noise level 0.5,0.6754,0.0177,0.5512
+50% of training data,0.6933,0.0114,0.5276
+75% of training data,0.7085,0.0151,0.578
+First semester only,0.6813,0.0134,0.5622
