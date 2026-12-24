@@ -1,0 +1,7 @@
+{
+  "class_weight": "balanced",
+  "criterion": "entropy",
+  "max_features": "sqrt",
+  "min_samples_leaf": 1,
+  "n_estimators": 100
+}
