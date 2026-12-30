@@ -1,40 +1,8 @@
-"""
-Random forest experiments for predicting student outcome (Dropout / Enrolled / Graduate).
-
-Group plan, section D (Duo B, random forest). Everything in this file uses the
-TRAINING data only (5-fold cross-validation acts as the validation set).
-The test set is NOT touched by a normal run. It is used exactly once, in the
-shared comparison step (task 16), by running:
-
-    python random_forest.py --final-test
-
-Normal run (validation experiments only):
-
-    python random_forest.py
-
-Steps:
-    1. Baseline random forest, scored with cross-validation
-    2. Compare default class weights with balanced class weights
-    3. Plot score against the number of trees
-    4. Grid search, then plot how each setting changes performance
-    5. Error analysis: confusion matrix on cross-validated predictions
-    6. Robustness checks: random seeds, added noise, less training data
-    7. Interpretation: feature importance (two ways) and first-semester-only data
-
-Scoring metric: macro-averaged F1, because the classes are imbalanced and
-macro-F1 gives every class equal weight.
-
-Library calls come from scikit-learn (Pedregosa et al., 2011). The pipeline,
-cross-validation and plotting pattern follows Tutorial 5 (random forests).
-"""
-
 import json
 import sys
-
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-
 from sklearn.pipeline import Pipeline
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
@@ -59,7 +27,7 @@ from preprocessing import CV_FOLDS
 from preprocessing import FIGURES_FOLDER
 from preprocessing import NUMERICAL_COLS
 
-# Where scores and the chosen settings are saved (next to the figures folder)
+# this is where scores and the chosen settings are saved (next to the figures folder)
 METRICS_FOLDER = FIGURES_FOLDER.parent / "metrics"
 BEST_SETTINGS_FILE = METRICS_FOLDER / "rf_best_settings.json"
 
@@ -69,9 +37,7 @@ SCORING_METRIC = "f1_macro"
 # Forest sizes to try when plotting score against number of trees (Step 3)
 TREE_COUNTS_TO_TRY = [1, 5, 10, 25, 50, 100, 200, 400]
 
-# Settings searched in the grid search (Step 4).
-# The "model__" prefix tells the pipeline these belong to the forest.
-# "entropy" is the splitting criterion used in Tutorial 5; "gini" is the default.
+#this grid will search every setting 
 PARAMETER_GRID = {
     "model__n_estimators": [100, 200],
     "model__max_features": ["sqrt", "log2", 0.3],
@@ -99,38 +65,27 @@ COLUMNS_TO_COMPARE = [
     "Tuition fees up to date",
 ]
 
-
+#building a pipeline preprocessing to random forest
 def make_random_forest(train_features, random_state=RANDOM_STATE, **forest_settings):
-    """
-    Build a pipeline of: preprocessing -> random forest.
-
-    Keeping the preprocessing inside the pipeline means that during
-    cross-validation the encoder and scaler are fitted only on each fold's
-    training part, so no information leaks in from the held-out part.
-    """
     preprocessor = make_preprocessor(train_features)
-
     forest = RandomForestClassifier(
         random_state=random_state,
         **forest_settings,
     )
-
     pipeline = Pipeline([
         ("prep", preprocessor),
         ("model", forest),
     ])
-
     return pipeline
 
-
+#returns the macro f1 score for each cross validated fold for a forest
 def cross_validated_score(train_features, train_labels, cv=CV_FOLDS, random_state=RANDOM_STATE, **forest_settings):
-    """Return the macro-F1 score on each of the cross-validation folds."""
+    #a new pipeline with requested settings
     pipeline = make_random_forest(
         train_features,
         random_state=random_state,
         **forest_settings,
     )
-
     fold_scores = cross_val_score(
         pipeline,
         train_features,
@@ -139,36 +94,29 @@ def cross_validated_score(train_features, train_labels, cv=CV_FOLDS, random_stat
         scoring=SCORING_METRIC,
         n_jobs=-1,
     )
-
     return fold_scores
 
-
+#prints a result and stores it so that all the cores can be saved at the end
 def log_result(results_log, experiment, fold_scores):
     """Print a score and remember it so it can be saved to a CSV at the end."""
     mean_score = fold_scores.mean()
     score_spread = fold_scores.std()
-
     print(f"{experiment}: {mean_score:.3f} (SD {score_spread:.3f})")
-
     results_log.append({
         "experiment": experiment,
         "macro_f1_mean": round(mean_score, 4),
         "macro_f1_sd": round(score_spread, 4),
     })
 
-
+#saves figures that are created into the figures folder
 def save_figure(figure, filename):
-    """Save a figure into the figures folder."""
+    
     FIGURES_FOLDER.mkdir(exist_ok=True)
     figure.savefig(FIGURES_FOLDER / filename, dpi=200)
     plt.close(figure)
     print(f"Saved figures/{filename}")
 
-
-# --------------------------------------------------------------------------
-# Step 1 and 2: baseline and class weights
-# --------------------------------------------------------------------------
-
+#step 1. here the scores of a plain 100 tree forest with the default settings are used as the baseline
 def step_1_baseline(train_features, train_labels, results_log):
     """Step 1: a plain random forest with 100 trees and default settings."""
     print("\n--- Step 1: baseline ---")
@@ -181,7 +129,7 @@ def step_1_baseline(train_features, train_labels, results_log):
 
     log_result(results_log, "Baseline RF (100 trees, default)", fold_scores)
 
-
+#step 2. here, the comparison is between the defualt class weights and balanced class weights
 def step_2_class_weights(train_features, train_labels, results_log):
     """Step 2: compare default weighting with 'balanced' class weights."""
     print("\n--- Step 2: class weights ---")
@@ -198,12 +146,9 @@ def step_2_class_weights(train_features, train_labels, results_log):
         log_result(results_log, f"RF 100 trees, class_weight={class_weight}", fold_scores)
 
 
-# --------------------------------------------------------------------------
-# Step 3: number of trees
-# --------------------------------------------------------------------------
-
+#step 3. plots trainig and validation scores against the number of trees
 def step_3_number_of_trees(train_features, train_labels):
-    """Step 3: plot training and validation score against the number of trees."""
+   
     print("\n--- Step 3: number of trees ---")
 
     pipeline = make_random_forest(train_features, class_weight="balanced")
@@ -246,13 +191,9 @@ def step_3_number_of_trees(train_features, train_labels):
 
     save_figure(figure, "rf_trees_curve.png")
 
-
-# --------------------------------------------------------------------------
-# Step 4: grid search and hyperparameter plots
-# --------------------------------------------------------------------------
-
+#step 4. tries every combination in the PARAMETER_GRID with cross validation on the training data and returns the search
 def step_4_grid_search(train_features, train_labels, results_log):
-    """Step 4: try every combination in PARAMETER_GRID using cross-validation."""
+    
     print("\n--- Step 4: grid search (this can take several minutes) ---")
 
     pipeline = make_random_forest(train_features)
@@ -279,47 +220,31 @@ def step_4_grid_search(train_features, train_labels, results_log):
 
     return search
 
-
+#turns the grid search's best settings into plain forest settings
 def get_forest_settings(search):
-    """Turn the grid search result into plain forest settings (drop 'model__')."""
     forest_settings = {}
-
     for name, value in search.best_params_.items():
         plain_name = name.replace("model__", "")
         forest_settings[plain_name] = value
-
     return forest_settings
 
-
+#saves the best settingsto a json file so that they can be reloaded
 def save_best_settings(forest_settings):
-    """Save the chosen settings so the one-off test run can reload them later."""
     METRICS_FOLDER.mkdir(exist_ok=True)
-
     with open(BEST_SETTINGS_FILE, "w") as settings_file:
         json.dump(forest_settings, settings_file, indent=2)
-
     print(f"Saved {BEST_SETTINGS_FILE.name}")
 
-
+#plots the best cv score 
 def plot_hyperparameter_effects(search):
-    """
-    Plot how each searched setting changes performance.
-
-    For every value of a setting this shows the BEST cross-validated score that
-    any combination using that value reached. The numbers come from the grid
-    search results, so no extra models are trained.
-    """
     results_table = pd.DataFrame(search.cv_results_)
-
     settings_to_plot = list(PARAMETER_GRID.keys())
-
     figure, all_axes = plt.subplots(
         1,
         len(settings_to_plot),
         figsize=(16, 4),
         sharey=True,
     )
-
     for axes, setting in zip(all_axes, settings_to_plot):
         column_name = "param_" + setting
 
@@ -348,21 +273,12 @@ def plot_hyperparameter_effects(search):
     save_figure(figure, "rf_hyperparameter_effects.png")
 
 
-# --------------------------------------------------------------------------
-# Step 5: error analysis on validation (cross-validated) predictions
-# --------------------------------------------------------------------------
 
+#step 5. confusion matrix and enrolled error comparison
 def step_5_error_analysis(train_features, train_labels, forest_settings):
-    """
-    Step 5: look at the mistakes the tuned forest makes.
-
-    cross_val_predict gives every training student a prediction from a model
-    that never saw that student, so this is validation data, not test data.
-    """
+    
     print("\n--- Step 5: error analysis (cross-validated predictions) ---")
-
     pipeline = make_random_forest(train_features, **forest_settings)
-
     cv_predictions = cross_val_predict(
         pipeline,
         train_features,
@@ -410,22 +326,16 @@ def step_5_error_analysis(train_features, train_labels, forest_settings):
     comparison_table.round(3).to_csv(METRICS_FOLDER / "rf_enrolled_error_comparison.csv")
 
 
-# --------------------------------------------------------------------------
-# Step 6: robustness checks
-# --------------------------------------------------------------------------
+#step 6. repeats cross validation with different seeds to check the results is stable
 
 def step_6a_seeds(train_features, train_labels, forest_settings, results_log):
-    """
-    Step 6a: repeat cross-validation with different random seeds.
 
-    The seed changes BOTH the forest's randomness and how the students are
-    shuffled into folds, so the score spread reflects both.
-    """
     print("\n--- Step 6a: robustness across random seeds ---")
 
     seed_means = []
 
     for seed in SEEDS_TO_TRY:
+        #shuffled fold, is different for each seed
         shuffled_folds = StratifiedKFold(
             n_splits=CV_FOLDS,
             shuffle=True,
@@ -446,14 +356,9 @@ def step_6a_seeds(train_features, train_labels, forest_settings, results_log):
     seed_scores = np.array(seed_means)
     log_result(results_log, f"Tuned RF across {len(SEEDS_TO_TRY)} seeds", seed_scores)
 
-
+#returns a copy of the features with noise added to the numeric columns
 def add_noise_to_numeric_columns(features, noise_level, seed):
-    """
-    Return a copy of the features with random noise added to the numeric columns.
-
-    The noise has a standard deviation of (noise_level x the column's own
-    standard deviation), so every column is disturbed by a comparable amount.
-    """
+   
     noisy_features = features.copy()
     random_generator = np.random.default_rng(seed)
 
@@ -470,14 +375,9 @@ def add_noise_to_numeric_columns(features, noise_level, seed):
 
     return noisy_features
 
-
+#adds noise to the numeric inputs and plots hiw the score changes
 def step_6b_noise(train_features, train_labels, forest_settings, results_log):
-    """
-    Step 6b: add noise to the numeric inputs and see how the score changes.
-
-    Noise is added to the whole training set, so both the training and the
-    validation parts of each fold are noisy.
-    """
+    
     print("\n--- Step 6b: robustness to added noise ---")
 
     mean_scores = []
@@ -510,9 +410,9 @@ def step_6b_noise(train_features, train_labels, forest_settings, results_log):
 
     save_figure(figure, "rf_noise_robustness.png")
 
-
+#trainds on only part of the training data nad plots how the score chnage
 def step_6c_less_data(train_features, train_labels, forest_settings, results_log):
-    """Step 6c: train on only part of the training data and see how the score changes."""
+
     print("\n--- Step 6c: robustness to leaving out data ---")
 
     pipeline = make_random_forest(train_features, **forest_settings)
@@ -553,18 +453,9 @@ def step_6c_less_data(train_features, train_labels, forest_settings, results_log
     save_figure(figure, "rf_learning_curve.png")
 
 
-# --------------------------------------------------------------------------
-# Step 7: interpretation
-# --------------------------------------------------------------------------
-
+#step 7. plots the forest built in feature 
 def step_7a_feature_importance(best_model):
-    """
-    Step 7a: which features the forest relied on most (built-in importance).
-
-    Caution for the report: with correlated features (such as 1st and 2nd
-    semester results) importance is shared between them, so read this as
-    "what the forest used", not "what causes dropout".
-    """
+    
     print("\n--- Step 7a: feature importance (built into the forest) ---")
 
     forest = best_model.named_steps["model"]
@@ -593,15 +484,9 @@ def step_7a_feature_importance(best_model):
 
     save_figure(figure, "rf_feature_importance.png")
 
-
+#shuffles each column
 def step_7b_permutation_importance(train_features, train_labels, forest_settings):
-    """
-    Step 7b: permutation importance, a cross-check on Step 7a.
-
-    Hold out 20% of the TRAINING data, fit on the rest, then shuffle one
-    original column at a time in the held-out part and measure how much the
-    macro-F1 drops. A big drop means the model really depends on that column.
-    """
+   
     print("\n--- Step 7b: permutation importance (held-out part of training data) ---")
 
     split_pieces = train_test_split(
@@ -653,14 +538,9 @@ def step_7b_permutation_importance(train_features, train_labels, forest_settings
 
     save_figure(figure, "rf_permutation_importance.png")
 
-
+#compares all columns against first semester only data
 def step_7c_first_semester_only(dataframe, forest_settings, results_log):
-    """
-    Step 7c: compare using all columns against dropping the 2nd semester columns.
-
-    This shows how well outcomes can be predicted using only first-semester
-    information (an early-warning scenario).
-    """
+   
     print("\n--- Step 7c: all data vs first semester only ---")
 
     for drop_semester_2 in [False, True]:
@@ -681,12 +561,10 @@ def step_7c_first_semester_only(dataframe, forest_settings, results_log):
         log_result(results_log, f"Tuned RF, drop 2nd semester columns = {drop_semester_2}", fold_scores)
 
 
-# --------------------------------------------------------------------------
-# Run order
-# --------------------------------------------------------------------------
 
+#loads the data  make the shared stratified 80/20 split
 def load_split_data():
-    """Load the data and make the shared stratified 80/20 split."""
+    
     dataframe = load_data()
 
     features_and_labels = get_X_y(dataframe)
@@ -704,7 +582,7 @@ def load_split_data():
 
 
 def main():
-    """Normal run: every experiment uses training data only."""
+    
     dataframe, train_features, test_features, train_labels, test_labels = load_split_data()
 
     # test_features and test_labels are deliberately unused in this run
@@ -734,15 +612,9 @@ def main():
     pd.DataFrame(results_log).to_csv(METRICS_FOLDER / "rf_cv_results.csv", index=False)
     print("\nSaved metrics/rf_cv_results.csv")
 
-
+#scores the frozen settings on the test set
 def final_test_evaluation():
-    """
-    Task 16: score the chosen settings on the TEST set.
-
-    Run this ONCE, with the other model, in the shared comparison step, after
-    the settings in rf_best_settings.json are frozen. Do not change any
-    setting because of what this prints.
-    """
+   
     print("\n--- FINAL TEST EVALUATION (run once only) ---")
 
     dataframe, train_features, test_features, train_labels, test_labels = load_split_data()
