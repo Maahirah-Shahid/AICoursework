@@ -1,3 +1,10 @@
+"""
+Neural Network (MLP) for predicting student outcomes.
+Builds and trains a network on data from preprocessing.py, using class weights for imbalance and early stopping to limit overfitting. 
+Tunes units, dropout and learning rate on the validation set. 
+5-fold cross validation checks with different seeds, less training data and added noise in the data to see if the model works well when the data has small errors.
+Test set is not used in this file.
+"""
 from preprocessing import *
 import pandas as pd
 from tensorflow import keras
@@ -5,7 +12,7 @@ from tensorflow.keras import layers
 import matplotlib.pyplot as plt
 from sklearn.metrics import classification_report, confusion_matrix
 from sklearn.model_selection import train_test_split
-keras.utils.set_random_seed(RANDOM_STATE) #make sure random seed is same as RANDOM_STATE
+keras.utils.set_random_seed(RANDOM_STATE)
 import numpy as np
 from sklearn.metrics import f1_score, recall_score
 from sklearn.metrics import ConfusionMatrixDisplay
@@ -33,11 +40,11 @@ class_weights = balanced_weights(y_fit)
 print("Class weights:", class_weights)
 
 #building network
-def build_network(n_inputs, units, dropout, learning_rate):
+def build_network(n_inputs, units, dropout_rate, learning_rate):
     network = keras.Sequential([
         keras.Input(shape=(n_inputs,)),
         layers.Dense(units, activation="relu"),
-        layers.Dropout(dropout),
+        layers.Dropout(dropout_rate),
         layers.Dense(3, activation="softmax"),
     ])
     network.compile(loss="categorical_crossentropy", optimizer=keras.optimizers.Adam(learning_rate), metrics=["accuracy"])
@@ -50,16 +57,16 @@ def early_stopping():
 #Hyperparameter tuning, experimenting with different combinations of units, dropout rates, and learning rates to find the best model configuration
 tuning_results = []
 for units in [32, 64, 128]:
-    for dropout in [0.0, 0.2, 0.5]:
+    for dropout_rate in [0.0, 0.2, 0.5]:
         for learning_rate in [0.0003, 0.001, 0.01]:
             keras.utils.set_random_seed(RANDOM_STATE) #ensuring reproducibility for each hyperparameter combination
-            model = build_network(A_fit.shape[1], units, dropout, learning_rate)
+            model = build_network(A_fit.shape[1], units, dropout_rate, learning_rate)
             model.fit(A_fit, target_fit, validation_data=(A_val, target_val), class_weight=class_weights, callbacks=[early_stopping()], epochs=256, verbose=0)
             fit_pred = model.predict(A_fit, verbose=0).argmax(axis=1)
             val_pred = model.predict(A_val, verbose=0).argmax(axis=1)
             tuning_results.append({
                 "units": units,
-                "dropout": dropout,
+                "dropout_rate": dropout_rate,
                 "learning_rate": learning_rate,
                 "training_macro_f1": f1_score(target_fit.argmax(axis=1), fit_pred, average="macro"),
                 "validation_macro_f1": f1_score(target_val.argmax(axis=1), val_pred, average="macro"),
@@ -74,26 +81,46 @@ METRICS_FOLDER.mkdir(exist_ok=True)
 tuning_table.round(4).to_csv(METRICS_FOLDER / "nn_tuning_results.csv", index=False)
 
 best_params = int(tuning_table.iloc[0]["units"])
-best_dropout = float(tuning_table.iloc[0]["dropout"])
+best_dropout_rate = float(tuning_table.iloc[0]["dropout_rate"])
 best_learning_rate = float(tuning_table.iloc[0]["learning_rate"])
-print(f"Best parameters: {best_params} units, dropout {best_dropout}, learning rate {best_learning_rate}")
+print(f"Best parameters: {best_params} units, dropout rate {best_dropout_rate}, learning rate {best_learning_rate}")
 
 #Average macro-F1 scores for each hyperparameter setting
 fig, all_axes = plt.subplots(1, 3, figsize=(12, 4), sharey=True)
-for axes, setting in zip(all_axes, ["units", "dropout", "learning_rate"]):
+for axes, setting in zip(all_axes, ["units", "dropout_rate", "learning_rate"]):
     avg = tuning_table.groupby(setting)[["training_macro_f1", "validation_macro_f1"]].mean()
     axes.plot(avg.index.astype(str), avg["training_macro_f1"], marker="o", label="Training")
     axes.plot(avg.index.astype(str), avg["validation_macro_f1"], marker="o", label="Validation")
-    axes.set_xlabel(setting.replace("_", " "))
+    axes.set_xlabel(setting.replace("_", " ").capitalize())
 all_axes[0].set_ylabel("Average macro-F1 score")
 all_axes[0].legend()
 fig.suptitle("Neural network hyperparameter tuning results")
 fig.tight_layout()
 fig.savefig(FIGURES_FOLDER / "nn_hyperparameter_results.png", dpi=200)
 
+#Comparing the network with and without class weights
+weights_results = []
+for name, weights in [("Without class weights", None), ("With class weights", class_weights)]:
+    keras.utils.set_random_seed(RANDOM_STATE)
+    model = build_network(A_fit.shape[1], 64, 0.2, 0.001)
+    model.fit(A_fit, target_fit, validation_data=(A_val, target_val), class_weight=weights,callbacks=[early_stopping()], epochs=256, verbose=0)
+    val_pred = model.predict(A_val, verbose=0).argmax(axis=1)
+    val_true = target_val.argmax(axis=1)
+    recalls = recall_score(val_true, val_pred, average=None) #one recall for each class (Dropout, Enrolled and Graduate)
+    weights_results.append({
+        "experiment": name,
+        "validation_macro_f1": f1_score(val_true, val_pred, average="macro"),
+        "dropout_recall": recalls[0],
+        "enrolled_recall": recalls[1],
+        "graduate_recall": recalls[2],
+    })
+weights_table = pd.DataFrame(weights_results).round(4)
+print(weights_table.to_string(index=False))
+weights_table.to_csv(METRICS_FOLDER / "nn_class_weights.csv", index=False)
+
 #final training with best hyperparameters
 keras.utils.set_random_seed(RANDOM_STATE) 
-model = build_network(A_fit.shape[1], best_params, best_dropout, best_learning_rate)
+model = build_network(A_fit.shape[1], best_params, best_dropout_rate, best_learning_rate)
 model.summary() #describes the network to see the number of parameters and layers
 trace = model.fit(A_fit, target_fit, validation_data=(A_val, target_val), class_weight=class_weights, callbacks=[early_stopping()], epochs=256, verbose=2)
 
@@ -144,7 +171,7 @@ def cross_validation(features, labels, seed=RANDOM_STATE, shuffle_folds=False, f
 
         #new network model fortraining the model for each fold
         keras.utils.set_random_seed(seed)
-        network = build_network(fold_A.shape[1], best_params, best_dropout, best_learning_rate)
+        network = build_network(fold_A.shape[1], best_params, best_dropout_rate, best_learning_rate)
 
         network.fit(fold_A, fold_target, validation_split=0.2, class_weight=balanced_weights(fold_y), callbacks=[early_stopping()], epochs=256, verbose=0) #20% of the training data used for validation within each fold
 
