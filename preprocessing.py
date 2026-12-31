@@ -1,5 +1,8 @@
 """
-Cleaning and preprocessing the dataset
+Cleaning and preprocessing the dataset. 
+Loads the dataset and checks for missing values, duplicates, class imbalance and misleading data such as the grades of 0.
+It also one-hot encodes the category columns, standardises the numeric columns.
+Uses the split 80/20, keeping the same percentage of each class, and all models use this file.
 """
 
 from pathlib import Path

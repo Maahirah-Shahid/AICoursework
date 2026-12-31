@@ -1,4 +1,4 @@
-units,dropout,learning_rate,training_macro_f1,validation_macro_f1
+units,dropout_rate,learning_rate,training_macro_f1,validation_macro_f1
 64,0.5,0.0003,0.8234,0.7233
 64,0.5,0.001,0.8164,0.7216
 32,0.5,0.001,0.7931,0.721
