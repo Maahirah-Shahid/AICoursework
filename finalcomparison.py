@@ -44,3 +44,22 @@ prep = make_preprocessor(X_fit).fit(X_fit)
 network = keras.models.load_model(PROJECT_FOLDER / "nn_model.h5", compile=False)
 numbers = network.predict(prep.transform(X_test), verbose=0).argmax(axis=1)
 predictions["Neural network"] = pd.Series(numbers).map(dict(enumerate(CLASS_NAMES))).to_numpy()
+
+#compare
+rows = []
+for name, pred in predictions.items():
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        y_test, pred, labels=CLASS_NAMES, zero_division=0)
+    rows.append({
+        "model": name,
+        "accuracy": accuracy_score(y_test, pred),
+        "macro_precision": precision.mean(),
+        "macro_recall": recall.mean(),
+        "macro_f1": f1.mean(),
+        "enrolled_recall": recall[1],
+    })
+    print(f"\n{name}")
+    print(classification_report(y_test, pred, labels=CLASS_NAMES, zero_division=0))
+table = pd.DataFrame(rows).round(3)
+print(table.to_string(index=False))
+table.to_csv("metrics/final_test_comparison.csv", index=False)

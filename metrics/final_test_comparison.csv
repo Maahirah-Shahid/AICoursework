@@ -1,0 +1,7 @@
+model,accuracy,macro_precision,macro_recall,macro_f1,enrolled_recall
+Majority class,0.499,0.166,0.333,0.222,0.0
+Logistic regression,0.768,0.712,0.687,0.695,0.396
+Perceptron,0.699,0.624,0.63,0.62,0.289
+Decision tree,0.756,0.713,0.662,0.675,0.358
+Random forest,0.755,0.705,0.698,0.7,0.516
+Neural network,0.729,0.693,0.699,0.689,0.597
