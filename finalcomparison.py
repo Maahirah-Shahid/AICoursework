@@ -48,18 +48,22 @@ predictions["Neural network"] = pd.Series(numbers).map(dict(enumerate(CLASS_NAME
 #compare
 rows = []
 for name, pred in predictions.items():
-    precision, recall, f1, _ = precision_recall_fscore_support(
-        y_test, pred, labels=CLASS_NAMES, zero_division=0)
-    rows.append({
-        "model": name,
-        "accuracy": accuracy_score(y_test, pred),
-        "macro_precision": precision.mean(),
-        "macro_recall": recall.mean(),
-        "macro_f1": f1.mean(),
-        "enrolled_recall": recall[1],
-    })
+    precision, recall, f1, support = precision_recall_fscore_support(y_test, pred, labels=CLASS_NAMES, zero_division=0)
+    rows.append({"model": name, "accuracy": accuracy_score(y_test, pred), "macro_precision": precision.mean(), "macro_recall": recall.mean(), "macro_f1": f1.mean(), "enrolled_recall": recall[1]})
     print(f"\n{name}")
     print(classification_report(y_test, pred, labels=CLASS_NAMES, zero_division=0))
 table = pd.DataFrame(rows).round(3)
 print(table.to_string(index=False))
 table.to_csv("metrics/final_test_comparison.csv", index=False)
+
+#confusion matrices
+figure, axes = plt.subplots(1, 2, figsize=(11, 4.5))
+#random forest
+ConfusionMatrixDisplay.from_predictions(y_test, predictions["Random forest"], labels=CLASS_NAMES, cmap="Blues", ax=axes[0], colorbar=False)
+axes[0].set_title("Random forest (test set)")
+#neural network
+ConfusionMatrixDisplay.from_predictions(y_test, predictions["Neural network"], labels=CLASS_NAMES, cmap="Blues", ax=axes[1], colorbar=False)
+axes[1].set_title("Neural network (test set)")
+figure.tight_layout()
+figure.savefig("figures/final_confusion_matrices.png", dpi=200)
+plt.show()
